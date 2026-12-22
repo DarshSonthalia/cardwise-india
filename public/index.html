@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Cardwise — India</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/fonts/manrope.woff2"
+    />
+  </head>
+  <body>
+    <header>
+      <div class="shell">
+        <a class="brand" href="/"
+          ><img alt="" src="/mark.svg" width="35" />Cardwise</a
+        >
+        <nav>
+          <button>Card picker</button><button>Monthly plan</button
+          ><button>My wallet</button>
+        </nav>
+        <button id="data">India</button>
+      </div>
+    </header>
+    <main class="shell">
+      <div class="heading">
+        <div>
+          <h1>Cardwise</h1>
+          <p id="intro">Loading your wallet…</p>
+        </div>
+        <div id="toast" role="status"></div>
+      </div>
+      <div id="view"></div>
+      <footer>
+        <span id="credit"></span
+        ><span
+          >India · INR &nbsp; / &nbsp;
+          <button onclick="sources()">Sources & assumptions</button></span
+        >
+      </footer>
+    </main>
+    <dialog>
+      <div class="row">
+        <h2 id="title"></h2>
+        <button id="close" aria-label="Close" onclick="dlg.close()">×</button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+    <script src="/catalog.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -28,3 +28,19 @@ Wallet, usage and budgets stay in browser storage for the current origin. Eligib
 
 Estimates depend on merchant codes, exclusions, actual redemption values, availability and issuer rules. Matching cap amounts on generic cards are conservatively grouped. HSBC Live+ is withheld pending reconciliation. The monthly model assigns each category to one card, repeats the budget for 12 months, assumes full repayment and compares adding or replacing one card. Eligibility checks are partial. Confirm terms directly with issuers.
 
+
+## Personalize the picker
+
+Open My wallet → Edit card. Enter qualifying spend only for periods you want to track. For membership years supply the last eligible date. Calendar months and quarters follow Indian time. For thresholds, enter the other spend already earmarked for that card before reset, excluding today's purchase. Zero means no other spend. A blank forecast, missing progress or expired period disables the associated bonus. Reconcile after refunds or changes to your plans.
+
+For example, with ₹3,85,000 spent on Amex Platinum Travel, ₹0 other planned and a ₹20,000 eligible online purchase, the default ₹0.50 point valuation gives ₹200 direct value and ₹5,000 conditional value. Enter ₹20,000 of other planned spending and the incremental bonus drops to zero. Switch on **Compare direct rewards only** to ignore conditional bonuses and waivers.
+
+Record updates tracked periods on ordinary retail purchases, stores the last 30 records on this device, and updates supported caps. Undo is available immediately. Other planned spending stays fixed. The app does not connect to accounts or verify progress. Check manual balances at statement reset and after migrating Diners cap counters.
+
+Local rule references checked 22 December 2026
+
+- [Amex Platinum Travel](https://www.americanexpress.com/in/credit-cards/platinum-travel-credit-card/) uses the 10,000 points at ₹4 lakh and a user-valued Taj voucher at ₹7 lakh per membership year.
+- [HDFC Diners Black Metal](https://www.hdfc.bank.in/credit-cards/diners-club-black-metal-edition-credit-card) uses ₹150 earn blocks and 10,000 bonus points at ₹4 lakh per calendar quarter.
+- [Axis Magnus](https://www.axis.bank.in/cards/credit-card/axis-bank-magnus-credit-card) uses 12 or 35 points per ₹200. Enter month-to-date qualifying spend and assigned limit for the higher tier. Purchases spanning tier boundaries use whole blocks in each band.
+
+The annual model starts with fresh periods. It uses the monthly budget in category order, one card per category, and estimates Magnus acceleration when the limit is provided. It does not predict future purchases or model all eligibility, transfer, tax, posting and cap interactions. Remove benefits already modeled from manual perk values. The picker estimates renewal fee savings including 18% tax assuming renewal. Issuer rule changes require review beyond the external catalog refresh.

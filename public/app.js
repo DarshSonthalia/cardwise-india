@@ -1,3 +1,14 @@
+import {
+  rules,
+  round,
+  today,
+  endOf,
+  goals,
+  evaluate,
+  magnus,
+  annualBonus,
+  advance,
+} from "./engine.js";
 async function start() {
   const $ = (s) => document.querySelector(s),
     dlg = $("dialog"),
@@ -15,6 +26,7 @@ async function start() {
     counts: [1, 1, 1, 1, 1],
     channels: [0, 0, 0, 0, 0],
     usage: {},
+    progress: {},
     values: { 0: 1, 2: 0.25 },
     perks: {},
     fees: {},
@@ -32,6 +44,7 @@ async function start() {
   } catch {
     storageError = true;
   }
+  state.progress ??= {};
   state.counts ??= [1, 1, 1, 1, 1];
   function save() {
     try {
@@ -300,6 +313,39 @@ async function start() {
       c.generic = true;
       c.review = key === "hsbc-live-plus";
     }
+    if (rules[key]) c.links.unshift(rules[key].url);
+    if (key === "hdfc-diners-black") {
+      c.step = 150;
+      c.points = 5;
+      c.caps = ["TRAVEL", "GROCERY", "UTILITY_BILLS"].map(
+        (cat) =>
+          row.rewards.find(
+            (r) =>
+              r.category === cat &&
+              (cat !== "TRAVEL" || r.merchants === "HDFC SmartBuy flights"),
+          )?.monthlyCapRs,
+      );
+      if (c.caps.some((v) => !v)) c.review = true;
+      const baseLimit = defaults[0]?.monthlyCapRs;
+      if (baseLimit) c.caps.push(baseLimit);
+      // Older versions stored cash equivalents under unrelated cap indices.
+      if (!state.blockVersion) {
+        let old = state.usage[c.id];
+        if (old) {
+          const oldCaps = row.rewards
+            .filter((r) => !r.merchants)
+            .map((r) => r.category)
+            .sort();
+          state.usage[c.id] = [
+            old[oldCaps.length] || 0,
+            old[oldCaps.indexOf("GROCERY")] || 0,
+            0,
+          ];
+          state.dinersNotice = true;
+        }
+        state.blockVersion = 1;
+      }
+    }
     return c;
   }
   function install(d) {
@@ -504,7 +550,7 @@ async function start() {
         (syncing ? "Checking…" : "Refresh now") +
         '</button><p>Adapted from the <a href="' +
         endpoint +
-        '">India Credit Card Facts dataset</a>. Snapshot date is the provider’s publication date. A card edit date does not establish issuer verification. Credit recommendations stop after 14 days without a fresh snapshot.</p><p>HSBC Live+ is held for a cap discrepancy. On imported cards, equal cap amounts are conservatively treated as shared. Selected merchants use matching feed rows. Otherwise estimates use category or base rates. Merchant and portal offers, excluded merchant codes, shared caps across categories, and rounding can differ. Unspecified delivery uses the base rate unless a local rule applies.</p><p>Infinia and Amex use editable point values. Local block sizes, SBI minimum purchase and detailed screens are from 22 Dec 2026. Millennia debit is a static issuer snapshot, excluded after 30 days. Custom cards are user-maintained.</p>' +
+        '">India Credit Card Facts dataset</a>. Snapshot date is the provider’s publication date. A card edit date does not establish issuer verification. Credit recommendations stop after 14 days without a fresh snapshot.</p><p>HSBC Live+ is held for a cap discrepancy. On imported cards, equal cap amounts are conservatively treated as shared. Selected merchants use matching feed rows. Otherwise estimates use category or base rates. Merchant and portal offers, excluded merchant codes, shared caps across categories, and rounding can differ. Unspecified delivery uses the base rate unless a local rule applies.</p><p>Magnus, Diners Black Metal, Infinia and both Platinum cards use editable point values. See Edit card for the issuer terms behind local rules. Local block sizes, SBI minimum purchase and detailed screens are from 22 Dec 2026. Millennia debit is a static issuer snapshot, excluded after 30 days. Custom cards are user-maintained.</p>' +
         catalog
           .slice(0, 4)
           .map(
@@ -586,6 +632,12 @@ async function start() {
   function summary(c) {
     if (c.key === "hdfc-swiggy")
       return "10% on eligible Swiggy orders from ₹249. Monthly cashback is capped at ₹1,500 for this category.";
+    if (c.key === "hdfc-diners-black")
+      return "5 points per ₹150. Earn 10,000 bonus points at ₹4 lakh of qualifying spend per calendar quarter.";
+    if (c.key === "axis-magnus")
+      return "12 points per ₹200, increasing to 35 per ₹200 on eligible spend above ₹1.5 lakh in a calendar month. Enter progress and your limit to activate tier estimates.";
+    if (c.key === "amex-platinum-travel")
+      return "1 point per ₹50. Earn 10,000 points at ₹4 lakh in the membership year. Set your own voucher value for ₹7 lakh.";
     if (!c.generic) return info[c.id] || "Custom cashback rates";
     return (
       c.row.rewards
@@ -602,22 +654,224 @@ async function start() {
     );
   }
 
-  function reward(c, x, k, used = [], m = 0) {
+  const point = (c) => state.values[c.id] ?? rules[c.key]?.point ?? 0;
+  const targets = (c) =>
+    goals(c, point(c), state.fees[c.id], state.progress[c.id]?.taj);
+  function progressFields(c) {
+    const p = state.progress[c.id] || {};
+    const kinds = [];
+    if (c.key === "axis-magnus") kinds.push("month");
+    if (c.key === "hdfc-diners-black") kinds.push("quarter");
+    if (c.waiver || c.key === "amex-platinum-travel") kinds.push("year");
+    if (!kinds.length) return "";
+    const summary = goals(c, point(c), false, p.taj)
+      .map((g) => g.name + " at " + money(g.target))
+      .join(" · ");
+    return (
+      '<details class="goals" open><summary>Spend progress · optional</summary><p>' +
+      summary +
+      "<br>Enter only qualifying spend. Leave a period blank to skip it. The picker counts a bonus only when you enter other planned spend, including zero.</p>" +
+      kinds
+        .map((k) => {
+          const v = p[k],
+            expired = v?.end < today();
+          const label = {
+            month: "Calendar month",
+            quarter: "Calendar quarter",
+            year: "Membership year",
+          }[k];
+          return (
+            '<div class="period"><b>' +
+            label +
+            "</b> " +
+            (expired ? " · expired, update totals" : "") +
+            (k === "year"
+              ? '<label for="until">Last eligible date</label><input id="until" type="date" min="' +
+                today() +
+                '" value="' +
+                ((!expired && v?.end) || "") +
+                '">'
+              : " · through " + endOf(k)) +
+            field(
+              "Spent so far (₹)",
+              k + "Spent",
+              expired ? "" : (v?.spent ?? ""),
+              1e9,
+            ) +
+            (k === "month"
+              ? field(
+                  "Assigned credit limit (₹) for Magnus tier",
+                  "limit",
+                  p.limit || "",
+                  1e9,
+                ) +
+                "<p>35 points per ₹200 above ₹1.5 lakh, up to the additional limit. Without the limit we estimate base rewards only.</p>"
+              : field(
+                  "Other planned spend before reset (₹)",
+                  k + "Future",
+                  expired ? "" : (v?.future ?? ""),
+                  1e9,
+                ) +
+                "<p>Exclude this purchase. Count spending already destined for this card.</p>") +
+            "</div>"
+          );
+        })
+        .join("") +
+      (c.key === "amex-platinum-travel"
+        ? field(
+            "Your value of the ₹7 lakh Taj voucher (₹)",
+            "taj",
+            p.taj || 0,
+            20000,
+          )
+        : "") +
+      "</details>"
+    );
+  }
+  function readProgress() {
+    const p = {};
+    for (const k of ["year", "quarter", "month"]) {
+      const f = $("#" + k + "Spent");
+      if (!f) continue;
+      const future = $("#" + k + "Future");
+      if (f.value === "") {
+        if (future?.value || (k === "year" && $("#until").value)) {
+          f.required = true;
+          f.reportValidity();
+          f.required = false;
+          return null;
+        }
+        continue;
+      }
+      if (k === "year" && !$("#until").value) {
+        $("#until").required = true;
+        $("#until").reportValidity();
+        $("#until").required = false;
+        return null;
+      }
+      p[k] = {
+        spent: val(f.id),
+        end: k === "year" ? $("#until").value : endOf(k),
+        future: future?.value ? val(future.id) : null,
+      };
+    }
+    if ($("#limit")) p.limit = val("limit");
+    if ($("#taj")) p.taj = val("taj");
+    return p;
+  }
+  function progressLine(c) {
+    const p = state.progress[c.id];
+    const parts = targets(c).map((g) => {
+      const t = p?.[g.period];
+      if (!t) return "";
+      if (t.end < today()) return g.name + " · update expired totals";
+      return (
+        g.name +
+        " · " +
+        (t.spent >= g.target
+          ? "reached"
+          : money(g.target - t.spent) + " to go") +
+        " · " +
+        t.end
+      );
+    });
+    if (p?.month)
+      parts.push(
+        p.month.end < today()
+          ? "Update monthly spend"
+          : money(p.month.spent) + " spent this month",
+      );
+    return parts
+      .filter(Boolean)
+      .map((t) => '<small class="progress">' + t + "</small>")
+      .join("");
+  }
+  function explain(t) {
+    const label = t.name + " · ";
+    if (t.status === "expired") return label + "period ended, update totals";
+    if (t.status === "covered")
+      return label + "already covered by planned spend";
+    if (t.status === "unknown")
+      return label + money(t.gap) + " left · add forecast to include";
+    if (t.status === "short")
+      return (
+        label +
+        money(round(t.gap - t.future - amount)) +
+        " still needed after planned spend"
+      );
+    return (
+      label +
+      "+" +
+      money(t.value) +
+      (t.status === "projected"
+        ? " with " + money(t.future) + " planned"
+        : " unlocked by this purchase") +
+      " by " +
+      t.end
+    );
+  }
+  let directOnly = false;
+  function quote(c) {
+    const r = reward(c, amount, category, state.usage[c.id], channel);
+    if (!r) return null;
+    if (directOnly) return { ...r, immediate: r.n, n: round(r.n), bonus: 0 };
+    const { bonus, notes } = evaluate(
+      targets(c),
+      state.progress[c.id],
+      category < 5 ? amount : 0,
+    );
+    const included = category < 5 ? notes : [];
+    return {
+      ...r,
+      immediate: r.n,
+      n: round(r.n + bonus),
+      bonus,
+      why: r.why + included.map((g) => "<br>" + explain(g)).join(""),
+    };
+  }
+
+  function reward(c, x, k, used = [], m = 0, planning = false) {
     if (stale(c)) return null;
-    if (c.generic) return estimated(c, x, k, used, m);
+    if (
+      k < 5 &&
+      (c.key === "axis-magnus" || c.key === "amex-platinum-travel")
+    ) {
+      const p = state.progress[c.id];
+      const axis = c.key === "axis-magnus";
+      const active = !planning && p?.month?.end >= today() && p.limit > 0;
+      const { points, accelerated } = axis
+        ? magnus(x, active ? p.month.spent : 0, active ? p.limit : 0)
+        : { points: Math.floor(x / 50), accelerated: 0 };
+      return {
+        n: round(points * point(c)),
+        earned: 0,
+        slot: -1,
+        why:
+          points +
+          " pts × " +
+          money(point(c)) +
+          (accelerated
+            ? " · " + money(accelerated) + " in Magnus tier"
+            : axis && !active
+              ? " · base only"
+              : ""),
+      };
+    }
+    if (c.generic && !c.step) return estimated(c, x, k, used, m);
     const online = k !== 3 && k !== 4,
       slot = c.id === 3 && !online ? 1 : 0;
     if (k >= 6 && c.id === 3)
       return { n: 0, earned: 0, slot: -1, why: "Excluded from SBI cashback" };
-    if (k >= 6 && !(c.id === 0 && k === 6)) return null;
+    if (k >= 6 && !((c.id === 0 || c.key === "hdfc-diners-black") && k === 6))
+      return null;
     if (c.step) {
       const base = Math.floor(x / c.step) * c.points,
-        v = state.values[c.id];
+        v = point(c);
       let pts = base,
         earned = 0,
         bucket = -1,
         why = c.points + " pts per ₹" + c.step;
-      if (c.id === 0 && k === 1 && m) {
+      if ((c.id === 0 || c.key === "hdfc-diners-black") && k === 1 && m) {
         const row = c.row.rewards.find((r) => scoped(c, r, k, m));
         if (!row) return null;
         const multiple = Math.round((row.ratePct * c.step) / (100 * c.points));
@@ -632,13 +886,20 @@ async function start() {
           "× estimate · " +
           left +
           " bonus pts left";
-      } else if (c.id === 0 && (k === 4 || k === 6)) {
+      } else if (
+        (c.id === 0 || c.key === "hdfc-diners-black") &&
+        (k === 4 || k === 6)
+      ) {
         bucket = k === 4 ? 1 : 2;
         pts = earned = Math.min(
           base,
           Math.max(0, c.caps[bucket] - (used[bucket] || 0)),
         );
         why += " · " + (k === 4 ? "grocery" : "utility") + " cap applied";
+      }
+      if (bucket === -1 && c.key === "hdfc-diners-black" && c.caps[3]) {
+        bucket = 3;
+        pts = earned = Math.min(base, Math.max(0, c.caps[3] - (used[3] || 0)));
       }
       return {
         n: pts * v,
@@ -745,11 +1006,17 @@ async function start() {
       select("Purchase type", "cat", categories, category) +
       '<div id="channelBox">' +
       channelField(category, channel, "merchant") +
-      '</div><div class="mini"><button onclick="example(0,0)">Shopping</button><button onclick="example(1,1)">SmartBuy flight</button><button onclick="example(2,1)">Swiggy</button></div><details><summary>Accepted cards</summary>' +
+      '</div><div class="mini"><button onclick="example(0,0)">Shopping</button><button onclick="example(1,1)">SmartBuy flight</button><button onclick="example(2,1)">Swiggy</button></div>' +
+      check("directOnly", "Compare direct rewards only", directOnly) +
+      "<details><summary>Accepted cards</summary>" +
       held()
         .map((c) => check("accept" + c.id, c.name, !exclude.includes(c.id)))
         .join("") +
       '</details><p class="note">For eligible domestic purchases. Exclude EMI, vouchers and special bank offers.</p><button class="link" onclick="go(2)">Manage wallet →</button></aside><section id="results" aria-live="polite"></section></div>';
+    $("#directOnly").onchange = (e) => {
+      directOnly = e.target.checked;
+      pick();
+    };
     $("#amount").oninput = () => {
       amount = val("amount");
       pick();
@@ -783,7 +1050,7 @@ async function start() {
   function pick() {
     const list = held()
       .filter((c) => !exclude.includes(c.id))
-      .map((c) => [c, reward(c, amount, category, state.usage[c.id], channel)])
+      .map((c) => [c, quote(c)])
       .sort((a, b) => (b[1]?.n ?? -1) - (a[1]?.n ?? -1));
     const target = $("#results"),
       best = list[0]?.[1]?.n || 0,
@@ -806,7 +1073,7 @@ async function start() {
     }
     const [c, r] = list[0],
       tie = best === second;
-    const canRecord = (a, x) => x && a.caps?.[x.slot] && x.earned;
+    const canRecord = (a, x) => x && (category < 5 || x.earned > 0);
     const featured = best
       ? '<section class="hero"><div class="copy"><div class="kicker"><i></i>' +
         (tie ? "Tied for best" : "Best match") +
@@ -814,9 +1081,16 @@ async function start() {
         c.name +
         '</h2><div class="figure">' +
         money(best) +
-        "</div><p>Estimated rewards · " +
-        Number(((best / amount) * 100).toFixed(2)) +
-        '% return</p><div class="advantage">' +
+        "</div><p>" +
+        (r.bonus
+          ? money(r.immediate) +
+            " rewards + " +
+            money(r.bonus) +
+            " conditional value"
+          : "Estimated rewards · " +
+            Number(((best / amount) * 100).toFixed(2)) +
+            "% return") +
+        '</p><div class="advantage">' +
         (tie
           ? "Same return as " + list[1][0].name
           : second != null
@@ -828,6 +1102,7 @@ async function start() {
       : '<div class="box">No positive reward confirmed. A dash means we lack a supported rate.</div>';
     target.innerHTML =
       featured +
+      decision(list) +
       '<section class="ranking">' +
       title +
       list
@@ -853,25 +1128,73 @@ async function start() {
             "</div></div>",
         )
         .join("") +
-      '</section><p class="note">Record a reward to update your remaining cap. Estimates depend on merchant codes and redemption value.</p>';
+      '</section><p class="note">Record only completed purchases. Ordinary retail updates tracked spend. Other categories update caps only. Tap a card to set progress and point values.</p>';
+  }
+  function decision(list) {
+    const [card, r] = list[0];
+    if (!r) return "";
+    const alt = list
+      .slice(1)
+      .filter(([, x]) => x)
+      .sort((a, b) => b[1].immediate - a[1].immediate)[0];
+    const extra =
+      r.bonus && alt && alt[1].immediate > r.immediate
+        ? "Without the milestone or waiver, " +
+          alt[0].name +
+          " earns " +
+          money(alt[1].immediate - r.immediate) +
+          " more immediately."
+        : "";
+    if (!r.bonus) return "";
+    return (
+      '<div class="box rationale"><b>Why this card?</b><p>' +
+      r.why +
+      "</p><p>" +
+      extra +
+      " This assumes the purchase qualifies and your other spending stays as entered.</p></div>"
+    );
   }
   function record(id) {
-    let c = get(id),
-      r = reward(c, amount, category, state.usage[id], channel),
-      u = (state.usage[id] ??= [0, 0]);
-    u[r.slot] = (u[r.slot] || 0) + r.earned;
+    const c = get(id),
+      r = quote(c);
+    if (!r) return;
+    const before = structuredClone(state);
+    if (r.slot >= 0 && r.earned) {
+      const u = (state.usage[id] ??= []);
+      u[r.slot] = (u[r.slot] || 0) + r.earned;
+    }
+    const p = state.progress[id] || {};
+    const tracked =
+      category < 5 &&
+      ["year", "quarter", "month"].some((k) => p[k]?.end >= today());
+    if (tracked) state.progress[id] = advance(p, amount);
+    const entry = {
+      id,
+      amount,
+      category,
+      channel,
+      date: today(),
+      reward: r.immediate,
+    };
+    state.recent = [entry, ...(state.recent || [])].slice(0, 30);
     save();
     pick();
     modal(
-      "Reward recorded",
+      "Purchase recorded",
       "<p>" +
-        (c.step ? r.earned + " points" : money(r.earned)) +
-        " counted toward " +
+        money(amount) +
+        " on " +
         c.name +
-        '’s cap. No payment was made.</p><button class="primary" id="undo">Undo</button>',
+        " · " +
+        money(r.immediate) +
+        " estimated direct rewards.</p>" +
+        (tracked
+          ? "<p>Eligible spend updated. Other planned spend is unchanged. Adjust it if this purchase was part of your forecast.</p>"
+          : "<p>No active spend period updated.</p>") +
+        '<p>Saved on this device only. No payment was made.</p><button class="primary" id="undo">Undo</button>',
     );
     $("#undo").onclick = () => {
-      u[r.slot] -= r.earned;
+      state = before;
       save();
       pick();
       dlg.close();
@@ -955,13 +1278,25 @@ async function start() {
         summary(c) +
         "</p>" +
         links(c) +
+        (state.dinersNotice && c.key === "hdfc-diners-black"
+          ? "<p>Previously combined caps are now separate. Check grocery, utility and SmartBuy balances before saving.</p>"
+          : "") +
+        progressFields(c) +
+        (rules[c.key] && !c.step
+          ? field("Your value per point (₹)", "point", point(c), 100)
+          : "") +
         (c.step
-          ? field("Your value per point (₹)", "point", state.values[id], 100) +
-            (id === 0
+          ? field("Your value per point (₹)", "point", point(c), 100) +
+            (id === 0 || c.key === "hdfc-diners-black"
               ? c.caps
                   .map((cap, i) =>
                     field(
-                      ["SmartBuy bonus", "Grocery", "Utility"][i] +
+                      [
+                        "SmartBuy bonus",
+                        "Grocery",
+                        "Utility",
+                        "Standard purchase",
+                      ][i] +
                         " points already earned / " +
                         cap,
                       "used" + i,
@@ -1005,7 +1340,11 @@ async function start() {
     $("#save").onclick = () => {
       if ($("#detail input:invalid"))
         return $("#detail input:invalid").reportValidity();
-      if (c.step) state.values[id] = val("point");
+      const progress = readProgress();
+      if (!progress) return;
+      state.progress[id] = progress;
+      if (c.key === "hdfc-diners-black") state.dinersNotice = false;
+      if ($("#point")) state.values[id] = val("point");
       if (c.caps)
         state.usage[id] = c.caps.map((v, i) =>
           v && $("#used" + i) ? val("used" + i) : 0,
@@ -1017,14 +1356,40 @@ async function start() {
       go(tab);
     };
     $("#remove").onclick = () => {
+      if (rules[c.key]) delete state.values[id];
+      state.recent = state.recent?.filter((r) => r.id !== id);
       state.ids = state.ids.filter((x) => x !== id);
       state.custom = state.custom.filter((x) => x.id !== id);
-      for (let k of ["usage", "perks", "fees"]) delete state[k][id];
+      for (let k of ["usage", "perks", "fees", "progress"]) delete state[k][id];
       exclude = exclude.filter((x) => x !== id);
       dlg.close();
       save();
       go(tab);
     };
+  }
+  function recent() {
+    return state.recent?.length
+      ? '<details style="grid-column:1/-1"><summary>Recent purchases · last ' +
+          state.recent.length +
+          "</summary>" +
+          state.recent
+            .map(
+              (r) =>
+                '<div class="list">' +
+                r.date +
+                " · " +
+                get(r.id)?.name +
+                " · " +
+                categories[r.category] +
+                " · " +
+                money(r.amount) +
+                "<br>Estimated direct rewards " +
+                money(r.reward) +
+                "</div>",
+            )
+            .join("") +
+          "</details>"
+      : "";
   }
   function wallet() {
     $("#view").innerHTML =
@@ -1034,13 +1399,14 @@ async function start() {
       held()
         .map((c) =>
           tile(c, {
-            why: summary(c),
+            why: summary(c) + progressLine(c),
             value:
               c.fee == null ? "Unknown" : money(state.fees[c.id] ? 0 : c.fee),
             label: "annual fee + tax",
           }),
         )
         .join("") +
+      recent() +
       '<p class="note">Saved in this browser only. Edit a card to adjust point values, annual perks, fee waivers or cap usage. Eligibility answers last only until reload.</p><button class="link" onclick="clearAll()">Clear local data</button></section></div>';
   }
   function clearAll() {
@@ -1191,7 +1557,7 @@ async function start() {
   }
   let memo = new Map();
   function optimize(cs, newId = -1) {
-    const empty = { net: 0, gross: 0, fees: 0, perks: 0, route: [] };
+    const empty = { net: 0, gross: 0, fees: 0, perks: 0, bonus: 0, route: [] };
     if (!cs.length) return empty;
     const mask = state.budget.reduce((m, x, i) => (x ? m | (1 << i) : m), 0);
     function solve(n, m) {
@@ -1220,7 +1586,7 @@ async function start() {
             if (s & (1 << i)) {
               const amount = state.budget[i],
                 count = state.counts[i],
-                r = reward(c, amount / count, i, [], state.channels[i]);
+                r = reward(c, amount / count, i, [], state.channels[i], true);
               if (!r) {
                 ok = false;
                 break;
@@ -1228,10 +1594,24 @@ async function start() {
               const before = used[r.slot] || 0,
                 cap = c.caps?.[r.slot] || Infinity;
               const credited = Math.min(r.earned * count, cap - before);
-              const value = c.step
-                ? r.n * count -
-                  (r.earned * count - credited) * state.values[c.id]
-                : credited;
+              let value =
+                c.step || r.slot < 0
+                  ? r.n * count - (r.earned * count - credited) * point(c)
+                  : credited;
+              if (c.key === "axis-magnus" && state.progress[c.id]?.limit) {
+                // Estimate accelerated blocks using recurring monthly spend in category order.
+                const limit = state.progress[c.id].limit;
+                const eligible = Math.max(
+                  0,
+                  Math.min(spend + amount, 150000 + limit) -
+                    Math.max(spend, 150000),
+                );
+                const blocks = Math.min(
+                  Math.floor(eligible / 200),
+                  Math.floor(amount / count / 200) * count,
+                );
+                value += blocks * 23 * point(c);
+              }
               used[r.slot] = before + credited;
               gross += value * 12;
               spend += amount;
@@ -1244,11 +1624,13 @@ async function start() {
                 ? 0
                 : (c.id === newId ? (c.joining ?? c.fee) : c.fee) * 1.18;
             const perk = state.perks[c.id] || 0,
-              net = prev.net + gross + perk - fee;
+              bonus = annualBonus(targets(c), spend),
+              net = prev.net + gross + perk + bonus - fee;
             if (!best || net > best.net)
               best = {
                 net,
                 gross: prev.gross + gross,
+                bonus: prev.bonus + bonus,
                 fees: prev.fees + fee,
                 perks: prev.perks + perk,
                 route: prev.route.concat(route),
@@ -1332,6 +1714,8 @@ async function start() {
         .join("") +
       "<p>Annual rewards " +
       money(p.gross) +
+      " + milestones " +
+      money(p.bonus) +
       " + perks " +
       money(p.perks) +
       " − fees " +
@@ -1340,6 +1724,7 @@ async function start() {
     );
   }
   function plan() {
+    const keepSplit = $("#plans aside > details")?.open;
     memo.clear();
     const sum = state.budget.reduce((a, b) => a + b, 0),
       mine = held(),
@@ -1453,7 +1838,9 @@ async function start() {
             "</div>",
         )
         .join("") +
-      '</details><p class="note">Monthly category totals divided into equal purchases, repeated 12 times. Each category goes to one card. Compares adding or replacing one card at renewal. Existing cards use projected waiver thresholds. New cards pay the first-year fee. Assumes 18% fee tax, fresh caps, no welcome bonuses and full repayment. Edit point values and used perks in My wallet. Verify benefits and eligibility before switching.</p>';
+      '</details><p class="note">Steady-year estimate from fresh periods. Includes modeled Diners and Amex milestones, estimates the Magnus tier in category order if a limit is set, and excludes current progress. Avoid counting milestones again in annual perks. Monthly category totals divided into equal purchases, repeated 12 times. Each category goes to one card. Compares adding or replacing one card at renewal. Existing cards use projected waiver thresholds. New cards pay the first-year fee. Assumes 18% fee tax, fresh caps, no welcome bonuses and full repayment. Edit point values and used perks in My wallet. Verify benefits and eligibility before switching.</p>';
+    if (keepSplit && $("#plans aside > details"))
+      $("#plans aside > details").open = true;
   }
   function personal() {
     modal(

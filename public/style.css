@@ -807,3 +807,39 @@ footer button,
     width: 33%;
   }
 }
+.goals {
+  background: #f1f6f2;
+  padding: 14px 18px;
+  border-radius: 15px;
+  border: 1px solid #d8e7db;
+}
+.goals p {
+  font-size: 12px;
+}
+.period {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.goals label {
+  margin: 10px 0 5px;
+}
+.goals input:not([type="checkbox"]) {
+  padding: 9px 12px;
+}
+.progress {
+  font-weight: 700;
+  color: var(--green);
+  margin-top: 8px;
+}
+.rationale {
+  margin: 12px 0;
+  padding: 15px 22px;
+}
+.rationale p {
+  font-size: 13px;
+}
+dialog {
+  overflow-y: auto;
+}

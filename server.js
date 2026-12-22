@@ -1,3 +1,4 @@
+import { GET as lounges } from "./api/v1/lounges.js";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { lookup } from "./lib/feed.js";
@@ -13,15 +14,18 @@ createServer(async (req, res) => {
   try {
     const path = new URL(req.url, "http://localhost").pathname;
     if (path.startsWith("/api/v1/")) {
-      const out = await lookup(
-        req,
-        res,
-        path === "/api/v1/status"
-          ? "status"
-          : path === "/api/v1/cards"
-            ? "cards"
-            : "item",
-      );
+      const out =
+        path === "/api/v1/lounges"
+          ? await lounges()
+          : await lookup(
+              req,
+              res,
+              path === "/api/v1/status"
+                ? "status"
+                : path === "/api/v1/cards"
+                  ? "cards"
+                  : "item",
+            );
       res.writeHead(out.status, Object.fromEntries(out.headers));
       res.end(await out.text());
       return;

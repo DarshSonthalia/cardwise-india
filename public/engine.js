@@ -105,18 +105,19 @@ export function magnus(amount, spent, limit) {
 }
 export function annualBonus(items, monthly) {
   return items.reduce((sum, g) => {
-    const periods = g.period === "quarter" ? 4 : 1;
+    const periods = g.period === "month" ? 12 : g.period === "quarter" ? 4 : 1;
     return (
       sum +
       (!g.fee && monthly * (12 / periods) >= g.target ? periods * g.value : 0)
     );
   }, 0);
 }
-export function advance(progress, amount, day = today()) {
+export function advance(progress, amount, day = today(), minimum) {
   const next = structuredClone(progress || {});
   for (const k of ["month", "quarter", "year"]) {
     const p = next[k];
     if (p && p.end >= day) p.spent = round(p.spent + amount);
   }
+  if (next.count?.end >= day && amount >= minimum) next.count.spent += 1;
   return next;
 }

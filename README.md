@@ -44,3 +44,13 @@ Local rule references checked 22 December 2026
 - [Axis Magnus](https://www.axis.bank.in/cards/credit-card/axis-bank-magnus-credit-card) uses 12 or 35 points per ₹200. Enter month-to-date qualifying spend and assigned limit for the higher tier. Purchases spanning tier boundaries use whole blocks in each band.
 
 The annual model starts with fresh periods. It uses the monthly budget in category order, one card per category, and estimates Magnus acceleration when the limit is provided. It does not predict future purchases or model all eligibility, transfer, tax, posting and cap interactions. Remove benefits already modeled from manual perk values. The picker estimates renewal fee savings including 18% tax assuming renewal. Issuer rule changes require review beyond the external catalog refresh.
+
+### Card-wide spend progress
+
+Open a wallet card and expand **Spend progress**. Use **Add a spend milestone** for any missing monthly, quarterly or membership-year goal. Enter the additional value earned at each threshold only once. A blank forecast keeps the bonus out of transaction rankings. Enter zero if no other spend is planned. Use eligible retail purchases only. The app cannot see merchant codes, account-specific exclusions or actual statement activity.
+
+The bundled catalog has 190 cards with a prefilled spending rule (including fee waivers) and 93 with manual setup only. A milestone flag alone supplies no payout. Point and mile values can be adjusted on 236 cards. Cash rates do not scale. For vouchers and lounge visits, the default personal value is zero.
+
+[Amex Platinum Charge renewal terms](https://www.americanexpress.com/content/dam/amex/in/benefits/Renewal_Benefit_Page_India.pdf) require eligible spending and paid renewal. To test, set membership-year spend to ₹19,80,000, a future reset date, other planned spending to ₹0, paid renewal enabled and voucher value to ₹35,000. A ₹20,000 eligible online purchase should show ₹125 direct and ₹35,000 conditional at ₹0.25 per point. Set other planned spending to ₹20,000 and only the direct value remains.
+
+The lounge endpoint uses a reduced [CardAdvisor lounge dataset](https://cardadvisor.in/data) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It checks for updates on request and falls back to the bundled snapshot. Only unambiguous supported spending windows and single thresholds are used. Issuer-specific bonus schedules in public/benefits.js are maintained separately and link to the source terms.

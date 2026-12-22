@@ -843,3 +843,27 @@ footer button,
 dialog {
   overflow-y: auto;
 }
+.goals .benefit,
+.customGoal {
+  padding: 13px;
+  border: 1px solid #d8e6df;
+  background: white;
+  border-radius: 12px;
+  margin: 14px 0;
+}
+.goals .benefit b,
+.goals .period b {
+  font-size: 13px;
+}
+.goals label {
+  margin-top: 12px;
+}
+.goals .check {
+  align-items: flex-start;
+}
+.goals input[type="checkbox"] {
+  flex-shrink: 0;
+}
+.goals .period[hidden] {
+  display: none;
+}
